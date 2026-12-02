@@ -9,6 +9,9 @@
 <meta name="apple-mobile-web-app-title" content="Flick to Kick">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="theme-color" content="#14331f">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Alfa+Slab+One&display=swap" rel="stylesheet">
 <style>
@@ -44,6 +47,21 @@
   #menuBtn { flex: 0 0 auto; font-size: 20px; font-weight: 800; padding: 12px 16px; border-radius: 10px; border: 2px solid #777;
     background: #2c2c2c; color: #fff; }
 
+  /* Second status line, upside down, for the player at the far end in two-player mode */
+  #status2 { position: absolute; top: 6px; left: 8px; right: 8px; display: none; text-align: center; z-index: 2; pointer-events: none;
+    font-size: clamp(18px, 4.5vw, 26px); font-weight: 800; color: #ffd23c; background: rgba(0,0,0,.6); border-radius: 10px;
+    padding: 6px 10px; transform: rotate(180deg); }
+  #status2.on { display: block; }
+  #flash.flip { transform: rotate(180deg); }
+
+  /* Phone held sideways: slim the bars so the pitch gets the height */
+  @media (orientation: landscape) and (max-height: 500px) {
+    #sb { padding: 3px 8px; border-bottom-width: 3px; }
+    #sb .tn { font-size: 17px; } #sb .sc { font-size: 24px; padding: 2px 6px; } #clk { font-size: 17px; }
+    #bar { min-height: 0; padding: 4px 10px; border-top-width: 3px; }
+    #status { font-size: 17px; } #menuBtn { font-size: 16px; padding: 6px 12px; }
+  }
+
   /* Big flash text */
   #flash { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; text-align: center;
     pointer-events: none; padding: 16px; }
@@ -75,6 +93,9 @@
   .btn.pick { background: #fff; color: #1c1c1c; border: 3px solid #999; border-bottom: 6px solid #777; }
   .btn.pick.sel { background: #ffd23c; border-color: #a07c00; }
   .how { text-align: left; } .how li { font-size: 22px; line-height: 1.35; margin: 10px 0; }
+  @media (max-height: 900px) {
+    .card { padding: 18px 16px; } .how { margin: 8px 0; padding-left: 30px; } .how li { font-size: 20px; margin: 6px 0; }
+  }
   .ladder { list-style: none; padding: 0; margin: 12px 0 0; text-align: left; }
   .ladder li { font-size: 22px; font-weight: 700; padding: 9px 12px; border-radius: 10px; margin: 6px 0; background: #e9dfc2; }
   .ladder li.done { color: #1f7a3f; } .ladder li.next { background: #ffd23c; }
@@ -95,6 +116,7 @@
 <div id="stage">
   <canvas id="cv"></canvas>
   <div id="flash"><div class="slab" id="flashText"></div></div>
+  <div id="status2"></div>
 </div>
 
 <div id="bar">
@@ -127,11 +149,14 @@
       <li>Put your finger on one of your <b style="color:#c2242f">red</b> players.</li>
       <li id="howSwipe"></li>
       <li>Knock the ball into the goal at the far end.</li>
-      <li>You take one flick, then the other team takes one. For two players on one tablet, choose Quick Match, then Two players.</li>
-      <li>The goalkeepers move by themselves. Your keeper gets a yellow ring when the ball is in your penalty area, or when it is in your half with none of your players behind it. Touch him and aim, and he comes out to kick it clear. In Penalties, you slide your own keeper with your finger.</li>
+      <li>Hit the ball and you go again, up to 3 flicks. Miss it, and it is their turn.</li>
+      <li>When your keeper is nearest the ball, he gets a yellow ring. Touch him and aim to clear it.</li>
     </ol>
-    <button class="btn alt" id="btnAim">Aiming</button>
-    <button class="btn alt" id="btnSound">Sound: On</button>
+    <p style="font-size:19px">Two players on one tablet? Choose Quick Match, then Two players.</p>
+    <div class="row">
+      <button class="btn alt" id="btnAim">Aiming</button>
+      <button class="btn alt" id="btnSound">Sound: On</button>
+    </div>
     <button class="btn" id="btnHowBack">Back</button>
   </div>
 </div>
@@ -150,7 +175,7 @@
     <p style="margin-top:18px" id="lvlLabel"><b>How good should they be?</b></p>
     <div class="row" id="lvlPick">
       <button class="btn pick sel" data-l="0">Easy</button>
-      <button class="btn pick" data-l="2">Medium</button>
+      <button class="btn pick" data-l="1">Medium</button>
       <button class="btn pick" data-l="3">Hard</button>
     </div>
     <button class="btn" id="btnQuickGo">Kick Off</button>
@@ -297,8 +322,10 @@ function step(s) {
   moveKeepers(s);
   for (let i = 0; i < n; i++) {
     const o = B[i];
-    for (const k of s.kp) {
+    for (let kn = 0; kn < 2; kn++) {
+      const k = s.kp[kn];
       const h = collideFixed(o, k.x, k.y, C.RK, k.vx, i === 0 ? 0.55 : 0.4);
+      if (i === 0 && h > 0) s.lastTouch = kn;
       if (ev && h > 40) ev.push({ t: i === 0 ? 'save' : 'hit', v: h });
     }
     if (o.vx !== 0 || o.vy !== 0) for (const p of POSTS) {
@@ -310,6 +337,7 @@ function step(s) {
     const p = B[i], q = B[j];
     if (p.vx === 0 && p.vy === 0 && q.vx === 0 && q.vy === 0) continue;
     const h = collide(p, q, i === 0 ? 0.85 : 0.6);
+    if (i === 0 && h > 0) s.lastTouch = q.team; // which team last played the ball (for the go-again rule)
     if (ev && h > 40) ev.push({ t: i === 0 ? 'kick' : 'hit', v: h });
   }
   const ball = B[0], bs = Math.sqrt(ball.vx * ball.vx + ball.vy * ball.vy);
@@ -331,15 +359,16 @@ function flick(s, i, ang, pw) {
   s.b[i].vx = Math.cos(ang) * pw * C.VMAX; s.b[i].vy = Math.sin(ang) * pw * C.VMAX;
 }
 function keeperReach(s, team) {
-  // the keeper may come out when the ball is in his penalty area, or when it is in his own half
-  // and none of his own players is between the ball and his goal
-  const b = s.b[0], dy = team === 0 ? C.H - b.y : b.y;
+  // the keeper may play the ball when it is inside his penalty area (the drawn box),
+  // or when it is in his own half and he is nearer to it than any of his own players
+  const b = s.b[0], k = s.kp[team], dy = team === 0 ? C.H - b.y : b.y;
   if (dy <= 0) return false;
-  if (dy < 140 && b.x > 110 && b.x < 490) return true;
+  if (dy < 150 && b.x > 120 && b.x < 480) return true;
   if (dy >= C.H / 2) return false;
+  const kd = Math.hypot(b.x - k.x, b.y - k.y);
   for (let i = 1; i < s.b.length; i++) {
-    const p = s.b[i]; if (p.team !== team) continue;
-    if ((team === 0 ? C.H - p.y : p.y) <= dy + 5) return false;
+    const p = s.b[i];
+    if (p.team === team && Math.hypot(b.x - p.x, b.y - p.y) < kd) return false;
   }
   return true;
 }
@@ -398,29 +427,38 @@ const OPPS = [
   { name: 'Arsenal', shirt: '#f7cb1a', shorts: '#1b2c63', socks: '#f7cb1a', base: '#d8ac00', trim: '#1b2c63', keeper: '#8a8f98' }
 ];
 const CUP = [
+  // gentle on purpose: a casual player should be able to win the Cup with a few goes. Quick Match keeps Hard for a real test.
   { opp: 0, lvl: 0, label: 'Round One' },
-  { opp: 1, lvl: 1, label: 'Quarter-final' },
-  { opp: 2, lvl: 2, label: 'Semi-final' },
-  { opp: 3, lvl: 3, label: 'The Final' }
+  { opp: 1, lvl: 0, label: 'Quarter-final' },
+  { opp: 2, lvl: 1, label: 'Semi-final' },
+  { opp: 3, lvl: 1, label: 'The Final' }
 ];
 const KEEPER_SPEED = [55, 80, 115, 150];
 const TOTAL_TURNS = 60, HALF_TURNS = 30;
+const ET_TURNS = 20;   // extra time is 20 flicks (shown as 30 minutes), then penalties
+const MAX_CHAIN = 3;   // hit the ball and you go again, up to this many flicks in a row
 
 // ---------- Saved bits (may be unavailable; game works without) ----------
 function load(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } }
 function save(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } }
 let cupRound = Math.max(0, Math.min(CUP.length - 1, load('ff_cup', 0) | 0));
 let soundOn = load('ff_sound', true) !== false;
-let aimPull = load('ff_aim', 'flick') === 'pull';
+let aimPull = load('ff_aim', 'pull') === 'pull'; // pull back by default, so the finger does not cover the arrow
 const swipeWord = () => aimPull ? 'pull back' : 'swipe';
 
 // ---------- Personal touches ----------
 const NAME = { first: 'Andy', full: 'Andy Martin' };
 const LINES = {
-  goal: ['{full} does it again!', 'Great shot by {first}!', '{full}, take a bow!', 'Vintage {full}!', '{first} has still got it!', 'They can\'t live with {first} today!', 'Pick that one out! {full}!'],
-  save: ['What a save by {first}!', '{full} says no!', 'Safe hands, {first}!'],
-  win: ['Another win for {full}.', '{first} makes it look easy.', 'Well played, {first}.']
+  goal: ['{first}\'s done it again!', 'Great shot, {first}!', 'Take a bow, {first}!', 'Vintage {first}!', '{first}\'s still got it!', 'They can\'t live with {first} today!', 'Get in, {first}!'],
+  save: ['What a save, {first}!', '{first} says no!', 'Safe hands, {first}!'],
+  win: ['Another win for {first}.', '{first} makes it look easy.', 'Well played, {first}.']
 };
+// a family joke: the first goal against Arsenal in a match, for the Arsenal fan in the family
+function rivalryLine() {
+  if (G.opp !== OPPS[3] || G.rivalDone) return '';
+  G.rivalDone = true;
+  return 'What would Young Andrew say?';
+}
 const lastLine = {};
 function nameLine(kind, always) {
   if (!always && Math.random() > 0.35) return '';
@@ -434,11 +472,15 @@ function nameLine(kind, always) {
 let AC = null, OUT = null;
 function initAudio() {
   if (!soundOn) return;
+  // let sound play on iPhone and iPad even when the ringer switch is on silent (newer Safari)
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { }
   try {
     if (!AC) {
       AC = new (window.AudioContext || window.webkitAudioContext)();
       const comp = AC.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 6; comp.attack.value = 0.003; comp.release.value = 0.2;
       OUT = AC.createGain(); OUT.gain.value = 1.6; OUT.connect(comp); comp.connect(AC.destination);
+      // older iPhones only unlock sound once something has actually played inside a tap
+      const b = AC.createBufferSource(); b.buffer = AC.createBuffer(1, 1, 22050); b.connect(AC.destination); b.start(0);
     }
     if (AC.state === 'suspended') AC.resume();
   } catch (e) { AC = null; }
@@ -477,19 +519,20 @@ function peep(d, when) {
     o.connect(g); g.connect(OUT); o.start(t); l.start(t); o.stop(t + d + 0.02); l.stop(t + d + 0.02);
   } catch (e) { }
 }
+// Play sounds are short plastic clacks pitched above ~400 Hz, so phone and tablet speakers can actually play them.
 const sfx = {
-  flick() { tone(170, 0.12, 'sine', 0.9, 60); noise(0.06, 0.5, 1800, 0.8, 0.003); },
-  kick(v) { const a = Math.min(1, 0.35 + v / 1800); tone(230, 0.1, 'sine', a, 80); noise(0.035, a * 0.6, 3000, 0.7, 0.002); },
-  hit(v) { const a = Math.min(0.9, 0.3 + v / 2200); tone(150, 0.1, 'triangle', a, 70); noise(0.04, a * 0.5, 1200, 0.8, 0.002); },
-  wall(v) { const a = Math.min(0.9, 0.3 + v / 2200); tone(110, 0.12, 'sine', a, 55); noise(0.05, a * 0.35, 600, 1, 0.003); },
+  flick() { tone(1250, 0.05, 'triangle', 0.7, 700); tone(430, 0.08, 'sine', 0.5, 280); noise(0.03, 0.55, 3500, 1.2, 0.001); },
+  kick(v) { const a = Math.min(1, 0.4 + v / 1800); tone(1900, 0.035, 'triangle', a * 0.8, 1300); tone(620, 0.06, 'sine', a * 0.5, 400); noise(0.025, a * 0.6, 5000, 1.5, 0.001); },
+  hit(v) { const a = Math.min(0.9, 0.35 + v / 2200); tone(900, 0.05, 'square', a * 0.25, 600); tone(400, 0.07, 'sine', a * 0.5, 260); noise(0.03, a * 0.55, 2500, 1, 0.001); },
+  wall(v) { const a = Math.min(0.9, 0.35 + v / 2200); tone(520, 0.09, 'sine', a, 340); tone(1040, 0.05, 'sine', a * 0.35, 700); noise(0.04, a * 0.45, 1500, 1.2, 0.002); },
   post() { tone(1180, 0.5, 'sine', 0.6, 1150); tone(1790, 0.3, 'sine', 0.3, 1760); },
   whistle(n) { n = n || 1; for (let i = 0; i < n; i++) peep(i === n - 1 && n > 1 ? 0.75 : 0.35, i * 0.5); },
   cheer() {
-    noise(3.6, 1.0, 700, 0.5, 0.25, 'bandpass', 1.4, 1100);
-    noise(3.2, 0.6, 1900, 0.7, 0.35, 'bandpass', 1.2, 2500);
-    noise(3.6, 0.5, 300, 0.7, 0.3, 'lowpass', 1.2);
+    noise(3.6, 0.55, 800, 0.6, 0.2, 'bandpass', 1.4, 1200);
+    noise(3.2, 0.4, 1800, 0.8, 0.3, 'bandpass', 1.2, 2400);
+    noise(3.0, 0.25, 3200, 1, 0.35, 'bandpass', 1.0, 3600);
   },
-  groan() { noise(2.0, 0.8, 520, 0.7, 0.2, 'bandpass', 0.3, 220); noise(2.0, 0.4, 250, 0.7, 0.25, 'lowpass', 0.4); }
+  groan() { noise(2.0, 0.6, 750, 0.8, 0.15, 'bandpass', 0.3, 380); noise(2.0, 0.35, 1200, 0.9, 0.2, 'bandpass', 0.3, 600); }
 };
 
 // ---------- View ----------
@@ -513,6 +556,7 @@ function resize() {
   V.s = Math.min(r.width / vw, r.height / vh);
   V.ox = (r.width - vw * V.s) / 2; V.oy = (r.height - vh * V.s) / 2;
   buildPitch();
+  try { document.getElementById('status2').classList.toggle('on', faceP2()); } catch (e) { } // G may not exist yet on first call
 }
 function buildPitch() {
   pitchCv = document.createElement('canvas'); pitchCv.width = cv.width; pitchCv.height = cv.height;
@@ -566,26 +610,36 @@ function buildPitch() {
 // ---------- Game ----------
 const G = {
   s: newState(165, 150), phase: 'menu', mode: 'quick', opp: OPPS[3], lvl: 1, score: [0, 0], turns: 0, turn: 0, half: 1, golden: false,
-  sel: -1, drag: null, cpuAim: null, paused: false, timers: [], time: 0, flicksMade: 0, wob: [], wobT: [], kwob: [0, 0], hintShort: 0
+  sel: -1, drag: null, cpuAim: null, paused: false, timers: [], time: 0, flicksMade: 0, wob: [], wobT: [], kwob: [0, 0], hintShort: 0,
+  chain: 0, shootout: false, matchScore: [0, 0]
 };
 const el = id => document.getElementById(id);
+const inPens = () => G.mode === 'pens' || G.shootout;
+const teamName = t => t === 0 ? YOU.name : G.opp.name;
+// two players in portrait: turn messages round to face the player at the far end on their turn
+const faceP2 = () => G.two && !V.land && G.turn === 1 && G.phase !== 'over' && G.phase !== 'menu';
 function show(id) { for (const s of document.querySelectorAll('.screen')) s.classList.toggle('on', s.id === id); }
 function later(fn, ms) { G.timers.push({ at: G.time + ms / 1000, fn }); }
 function flash(text, sub, ms) {
   el('flashText').innerHTML = text + (sub ? '<small>' + sub + '</small>' : '');
-  const f = el('flash'); f.classList.remove('on'); void f.offsetWidth; f.classList.add('on');
+  const f = el('flash'); f.classList.remove('on'); f.classList.toggle('flip', faceP2()); void f.offsetWidth; f.classList.add('on');
   later(() => f.classList.remove('on'), ms || 1800);
 }
-function setStatus(t, you) { const s = el('status'); s.textContent = t; s.classList.toggle('you', !!you); }
+function setStatus(t, you) {
+  const s = el('status'); s.textContent = t; s.classList.toggle('you', !!you);
+  const s2 = el('status2'); s2.textContent = t; s2.classList.toggle('on', faceP2());
+}
 function updateBoard() {
   const pr = G.mode === 'practice';
   el('n0').textContent = pr ? 'GOALS' : YOU.name.toUpperCase(); el('n1').textContent = pr ? 'PRACTICE' : G.opp.name.toUpperCase();
   el('s0').textContent = G.score[0]; el('s1').textContent = G.score[1];
   el('s1').style.display = el('clk').style.display = pr ? 'none' : '';
-  el('clk').textContent = G.mode === 'pens' ? 'PENS' : G.golden ? 'ET' : Math.min(90, Math.round(G.turns * 1.5)) + "'";
+  el('clk').textContent = inPens() ? 'PENS'
+    : G.golden ? Math.min(120, 90 + Math.round((G.turns - TOTAL_TURNS) * 1.5)) + "'"
+    : Math.min(90, Math.round(G.turns * 1.5)) + "'";
 }
 function startMatch(mode, oppIdx, lvl, two) {
-  G.kdrag = null; G.lunge = null; G.two = !!two;
+  G.kdrag = null; G.lunge = null; G.two = !!two; G.shootout = false; G.chain = 0; G.rivalDone = false;
   G.mode = mode; G.opp = OPPS[oppIdx]; G.lvl = lvl; G.score = [0, 0]; G.turns = 0; G.half = 1; G.golden = false;
   G.s = newState(190, KEEPER_SPEED[lvl]); G.s.ev = [];
   G.wob = G.s.b.map(() => 0); G.wobT = G.s.b.map(() => 0);
@@ -597,20 +651,25 @@ function startMatch(mode, oppIdx, lvl, two) {
   flash('KICK OFF', YOU.name + ' v ' + G.opp.name, 1500);
   later(() => beginTurn(0), 1500);
 }
-function beginTurn(team) {
+function beginTurn(team, again) {
+  if (!again) G.chain = 0;
   G.turn = team; G.sel = -1; G.drag = null;
+  const more = ' (flick ' + (G.chain + 1) + ' of ' + MAX_CHAIN + ')';
   if (G.two) {
-    const nm = team === 0 ? YOU.name : G.opp.name;
+    const nm = teamName(team);
     G.phase = 'aim';
-    setStatus(keeperReach(G.s, team) ? nm + ': your keeper can kick it' : nm + ' to play' + (G.flicksMade < 4 ? ': touch a player and ' + swipeWord() : ''), team === 0);
+    setStatus(inPens() ? nm + ': take your penalty'
+      : again ? nm + ': you hit it, go again' + more
+      : keeperReach(G.s, team) ? nm + ': your keeper can kick it' : nm + ' to play' + (G.flicksMade < 4 ? ': touch a player and ' + swipeWord() : ''), team === 0);
   } else if (team === 0) {
     G.phase = 'aim';
     setStatus(G.mode === 'practice' ? 'Practice: touch a red player and ' + swipeWord()
-      : G.mode === 'pens' ? 'Your penalty: flick your player at the ball'
+      : inPens() ? 'Your penalty: flick your player at the ball'
+      : again ? 'You hit it! Go again' + more
       : keeperReach(G.s, 0) ? 'Your keeper can kick it: touch him and ' + swipeWord()
       : G.flicksMade < 3 ? 'Your turn: touch a red player and ' + swipeWord() : 'Your turn', true);
   } else {
-    G.phase = 'cpu'; setStatus(G.opp.name + ' are lining one up…', false);
+    G.phase = 'cpu'; setStatus(again ? G.opp.name + ' hit it, they go again…' : G.opp.name + ' are lining one up…', false);
     later(() => {
       const ch = aiChoose(G.s, 1, G.lvl, Math.random);
       G.cpuAim = { i: ch.i, ang: ch.ang, pw: ch.pw };
@@ -625,20 +684,23 @@ function doFlick(i, ang, pw) {
     const kp = G.s.kp[G.turn], out = 0.12 + Math.hypot(b.x - kp.x, b.y - kp.y) / 1800;
     G.lunge = { team: G.turn, x: b.x - Math.cos(ang) * (C.RK + C.RB), y: b.y - Math.sin(ang) * (C.RK + C.RB), t0: G.time, out };
     G.phase = 'wait'; setStatus(G.turn === 0 ? 'The keeper clears it…' : G.opp.name + "'s keeper clears it", false);
-    later(() => { keeperKick(G.s, ang, pw); G.phase = 'moving'; sfx.kick(900); }, out * 1000);
+    later(() => { keeperKick(G.s, ang, pw); G.s.lastTouch = G.turn; G.phase = 'moving'; sfx.kick(900); }, out * 1000);
     return;
   }
+  G.s.lastTouch = -1;
   flick(G.s, i, ang, pw); G.phase = 'moving'; sfx.flick();
   setStatus(G.turn === 0 ? 'Away he goes…' : G.opp.name + ' flick', false);
 }
 function resetKickoff() {
-  kickoff(G.s); G.wob = G.s.b.map(() => 0); G.wobT = G.s.b.map(() => 0);
+  kickoff(G.s); G.wob = G.s.b.map(() => 0); G.wobT = G.s.b.map(() => 0); G.chain = 0;
 }
 function afterPlay(goalTeam) {
   if (G.mode === 'practice') return beginTurn(0);
-  if (G.mode === 'pens') return pensResult(false);
-  G.turns++;
-  let next = goalTeam >= 0 ? 1 - goalTeam : 1 - G.turn;
+  if (inPens()) return pensResult(false);
+  G.turns++; G.chain++;
+  // go again if your team was the last to play the ball, up to MAX_CHAIN flicks
+  const keep = goalTeam < 0 && G.s.lastTouch === G.turn && G.chain < MAX_CHAIN;
+  let next = goalTeam >= 0 ? 1 - goalTeam : keep ? G.turn : 1 - G.turn;
   if (goalTeam >= 0) resetKickoff();
   if (G.golden && goalTeam >= 0) { updateBoard(); return fullTime(); }
   if (G.half === 1 && G.turns >= HALF_TURNS) {
@@ -653,15 +715,16 @@ function afterPlay(goalTeam) {
     if (G.score[0] !== G.score[1]) return fullTime();
     G.golden = true; updateBoard(); G.phase = 'wait'; sfx.whistle(2);
     setStatus('Extra time: next goal wins', false);
-    flash('EXTRA TIME', 'Next goal wins', 2200);
+    flash('EXTRA TIME', 'Next goal wins, then penalties', 2200);
     later(() => { resetKickoff(); beginTurn(next); }, 2300);
     return;
   }
-  updateBoard(); beginTurn(next);
+  if (G.golden && G.turns >= TOTAL_TURNS + ET_TURNS) { updateBoard(); return startShootout(); }
+  updateBoard(); beginTurn(next, keep);
 }
 function onGoal(team) {
   G.phase = 'goal';
-  if (G.mode === 'pens') return pensResult(team === G.pk.taker);
+  if (inPens()) return pensResult(team === G.pk.taker);
   if (G.mode === 'practice') {
     if (team === 0) { G.score[0]++; updateBoard(); sfx.cheer(); flash('GOAL!', nameLine('goal'), 1700); setStatus('GOAL! That is ' + G.score[0], true); }
     else { flash('WRONG END', '', 1700); setStatus('That was your own goal', false); }
@@ -684,13 +747,13 @@ function onGoal(team) {
     later(() => afterPlay(team), 2500);
     return;
   }
-  if (team === 0) { sfx.cheer(); flash('GOAL!', nameLine('goal') || YOU.name + ' score!', 2400); setStatus('GOAL! ' + G.score[0] + ' - ' + G.score[1], true); }
+  if (team === 0) { sfx.cheer(); flash('GOAL!', rivalryLine() || nameLine('goal') || YOU.name + ' score!', 2400); setStatus('GOAL! ' + G.score[0] + ' - ' + G.score[1], true); }
   else { sfx.groan(); flash('GOAL', G.opp.name + ' score', 2400); setStatus(G.opp.name + ' score. ' + G.score[0] + ' - ' + G.score[1], false); }
   later(() => afterPlay(team), 2500);
 }
 // ---------- Practice ----------
 function resetCommon(mode) {
-  G.mode = mode; G.two = false; G.score = [0, 0]; G.turns = 0; G.half = 1; G.golden = false;
+  G.mode = mode; G.two = false; G.score = [0, 0]; G.turns = 0; G.half = 1; G.golden = false; G.shootout = false; G.chain = 0; G.rivalDone = false;
   G.timers = []; G.paused = false; G.sel = -1; G.drag = null; G.cpuAim = null; G.kdrag = null; G.lunge = null; G.flicksMade = 0;
   el('flash').classList.remove('on'); show(null);
 }
@@ -710,17 +773,29 @@ function startPens() {
   sfx.whistle(1); flash('PENALTIES', 'Five each. You go first.', 1700);
   setupPen(0); later(() => beginPen(), 1750);
 }
+function startShootout() {
+  // still level after extra time: a shoot-out decides the match
+  G.shootout = true; G.matchScore = G.score.slice(); G.score = [0, 0]; G.phase = 'wait';
+  G.pk = { taker: 0, taken: [0, 0] };
+  const k = G.s.kp;
+  if (G.two) { k[0].sp = k[1].sp = 110; } else { k[0].sp = 700; k[1].sp = 70; }
+  updateBoard(); sfx.whistle(2);
+  setStatus('Penalties: five each', false);
+  flash('PENALTIES', 'Still level after extra time', 2200);
+  setupPen(0); later(beginPen, 2300);
+}
 function setupPen(taker) {
   const s = G.s, off = (Math.random() * 2 - 1) * 70;
   G.pk.taker = taker; s.goal = -1;
-  s.kp[0].x = 300; s.kp[1].x = 300; s.kp[0].vx = s.kp[1].vx = 0; s.kp[0].tx = 300;
+  s.kp[0].x = 300; s.kp[1].x = 300; s.kp[0].vx = s.kp[1].vx = 0;
+  if (G.two) delete s.kp[0].tx; else s.kp[0].tx = 300; // one player slides his own keeper; two players, both keepers move by themselves
   s.b = taker === 0
     ? [mkBody(300, 160, C.RB, 0.3, 1.25, 26, -1), mkBody(300 + off, 330, C.RP, 1, 2.3, 60, 0)]
     : [mkBody(300, 740, C.RB, 0.3, 1.25, 26, -1), mkBody(300 + off, 570, C.RP, 1, 2.3, 60, 1)];
   syncWob();
 }
 function beginPen() {
-  if (G.pk.taker === 0) { beginTurn(0); return; }
+  if (G.pk.taker === 0 || G.two) { beginTurn(G.pk.taker); return; }
   G.turn = 1; G.phase = 'cpu'; G.sel = -1; G.drag = null;
   setStatus('Slide your keeper to make the save', true);
   later(() => {
@@ -738,8 +813,12 @@ function pensResult(scored) {
   if (scored) G.score[t]++;
   updateBoard();
   const tally = G.score[0] + ' - ' + G.score[1];
-  if (t === 0) {
-    if (scored) { const nl = nameLine('goal'); sfx.cheer(); flash('GOAL!', (nl ? nl + '<br>' : '') + tally, 1700); setStatus('You scored! ' + tally, true); }
+  if (G.two) {
+    if (scored) sfx.cheer(); else sfx.groan();
+    flash(scored ? 'GOAL!' : 'NO GOAL', teamName(t) + (scored ? ' score' : ' miss') + '<br>' + tally, 1700);
+    setStatus(teamName(t) + (scored ? ' scored. ' : ' missed. ') + tally, t === 0);
+  } else if (t === 0) {
+    if (scored) { const nl = (!G.two && rivalryLine()) || nameLine('goal'); sfx.cheer(); flash('GOAL!', (nl ? nl + '<br>' : '') + tally, 1700); setStatus('You scored! ' + tally, true); }
     else { sfx.groan(); flash('NO GOAL', tally, 1700); setStatus('Not this time. ' + tally, false); }
   } else {
     if (scored) { sfx.groan(); flash('GOAL', G.opp.name + ' score. ' + tally, 1700); setStatus(G.opp.name + ' scored. ' + tally, false); }
@@ -757,6 +836,12 @@ function pensResult(scored) {
 function pensEnd() {
   G.phase = 'over'; sfx.whistle(3);
   const won = G.score[0] > G.score[1];
+  if (G.shootout) {
+    const pens = G.score.slice(); G.score = G.matchScore; updateBoard();
+    const note = 'Level after extra time. ' + teamName(won ? 0 : 1) + ' win ' + Math.max(...pens) + '-' + Math.min(...pens) + ' on penalties.';
+    later(() => showResult(won, note), 1200);
+    return;
+  }
   el('overTitle').textContent = won ? 'You Win!' : 'Beaten';
   el('overScore').textContent = G.score[0] + ' - ' + G.score[1];
   el('overLine').textContent = won ? nameLine('win', true) + ' ' + YOU.name + ' beat ' + G.opp.name + ' on penalties.' : G.opp.name + ' won the shoot-out.';
@@ -770,38 +855,41 @@ function fullTime() {
   const won = G.score[0] > G.score[1];
   setStatus('Full time', false);
   flash('FULL TIME', '', 1500);
-  later(() => {
-    el('overScore').textContent = G.score[0] + ' - ' + G.score[1];
-    const main = el('btnOverMain');
-    if (G.mode === 'cup') {
-      if (won && cupRound >= CUP.length - 1) {
-        el('overTitle').textContent = 'You Won the Cup!';
-        el('overLine').textContent = NAME.full + ' lifts the Cup! ' + YOU.name + ' beat ' + G.opp.name + ' in the final.';
-        main.innerHTML = 'Play the Cup again'; main.onclick = () => { cupRound = 0; save('ff_cup', 0); openCup(); };
-        cupRound = 0; save('ff_cup', 0); confetti(); sfx.cheer();
-      } else if (won) {
-        cupRound++; save('ff_cup', cupRound);
-        el('overTitle').textContent = 'You Win!';
-        el('overLine').textContent = nameLine('win', true) + ' Through to the next round: ' + CUP[cupRound].label + ' against ' + OPPS[CUP[cupRound].opp].name + '.';
-        main.innerHTML = 'Next round'; main.onclick = openCup; sfx.cheer();
-      } else {
-        el('overTitle').textContent = 'Beaten';
-        el('overLine').textContent = G.opp.name + ' go through this time. Have another go.';
-        main.innerHTML = 'Try again'; main.onclick = openCup;
-      }
-    } else if (G.two) {
-      el('overTitle').textContent = (won ? YOU.name : G.opp.name) + ' Win!';
-      el('overLine').textContent = won ? YOU.name + ' beat ' + G.opp.name + '.' : G.opp.name + ' beat ' + YOU.name + '.';
-      main.innerHTML = 'Play again'; main.onclick = () => { buildQuick(); show('scrQuick'); };
-      sfx.cheer();
+  later(() => showResult(won), 1600);
+}
+function showResult(won, note) {
+  // the result card for a Cup or Quick match; note says how a shoot-out went, if there was one
+  const pre = note ? note + ' ' : '';
+  el('overScore').textContent = G.score[0] + ' - ' + G.score[1];
+  const main = el('btnOverMain');
+  if (G.mode === 'cup') {
+    if (won && cupRound >= CUP.length - 1) {
+      el('overTitle').textContent = 'You Won the Cup!';
+      el('overLine').textContent = pre + NAME.first + ' lifts the Cup! ' + YOU.name + ' beat ' + G.opp.name + ' in the final.';
+      main.innerHTML = 'Play the Cup again'; main.onclick = () => { cupRound = 0; save('ff_cup', 0); openCup(); };
+      cupRound = 0; save('ff_cup', 0); confetti(); sfx.cheer();
+    } else if (won) {
+      cupRound++; save('ff_cup', cupRound);
+      el('overTitle').textContent = 'You Win!';
+      el('overLine').textContent = pre + nameLine('win', true) + ' Through to the next round: ' + CUP[cupRound].label + ' against ' + OPPS[CUP[cupRound].opp].name + '.';
+      main.innerHTML = 'Next round'; main.onclick = openCup; sfx.cheer();
     } else {
-      el('overTitle').textContent = won ? 'You Win!' : 'Beaten';
-      el('overLine').textContent = won ? nameLine('win', true) + ' ' + YOU.name + ' beat ' + G.opp.name + '.' : G.opp.name + ' won this one.';
-      main.innerHTML = 'Play again'; main.onclick = () => show('scrQuick');
-      if (won) sfx.cheer();
+      el('overTitle').textContent = 'Beaten';
+      el('overLine').textContent = pre + G.opp.name + ' go through this time. Have another go.';
+      main.innerHTML = 'Try again'; main.onclick = openCup;
     }
-    show('scrOver');
-  }, 1600);
+  } else if (G.two) {
+    el('overTitle').textContent = teamName(won ? 0 : 1) + ' Win!';
+    el('overLine').textContent = note || (won ? YOU.name + ' beat ' + G.opp.name + '.' : G.opp.name + ' beat ' + YOU.name + '.');
+    main.innerHTML = 'Play again'; main.onclick = () => { buildQuick(); show('scrQuick'); };
+    sfx.cheer();
+  } else {
+    el('overTitle').textContent = won ? 'You Win!' : 'Beaten';
+    el('overLine').textContent = pre + (won ? nameLine('win', true) + ' ' + YOU.name + ' beat ' + G.opp.name + '.' : G.opp.name + ' won this one.');
+    main.innerHTML = 'Play again'; main.onclick = () => show('scrQuick');
+    if (won) sfx.cheer();
+  }
+  show('scrOver');
 }
 function confetti() {
   const cols = ['#d5202c', '#ffd23c', '#ffffff', '#1f7a3f'];
@@ -817,7 +905,7 @@ function confetti() {
 function evPos(e) { const r = cv.getBoundingClientRect(); return s2w(e.clientX - r.left, e.clientY - r.top); }
 cv.addEventListener('pointerdown', e => {
   e.preventDefault();
-  if (G.mode === 'pens' && G.pk && G.pk.taker === 1 && !G.paused && (G.phase === 'cpu' || G.phase === 'moving')) {
+  if (inPens() && !G.two && G.pk && G.pk.taker === 1 && !G.paused && (G.phase === 'cpu' || G.phase === 'moving')) {
     G.kdrag = e.pointerId; G.s.kp[0].tx = evPos(e)[0];
     try { cv.setPointerCapture(e.pointerId); } catch (err) { }
     return;
@@ -828,7 +916,7 @@ cv.addEventListener('pointerdown', e => {
     const p = G.s.b[i]; if (p.team !== G.turn) continue;
     const d = Math.hypot(p.x - x, p.y - y); if (d < bd) { bd = d; best = i; }
   }
-  if (G.mode !== 'pens' && keeperReach(G.s, G.turn)) {
+  if (!inPens() && keeperReach(G.s, G.turn)) {
     const k = G.s.kp[G.turn], d = Math.hypot(k.x - x, k.y - y); if (d < Math.max(80, 50 / V.s) && d < bd + 25) { bd = d; best = 0; }
   }
   if (best < 0) return;
@@ -836,7 +924,7 @@ cv.addEventListener('pointerdown', e => {
   try { cv.setPointerCapture(e.pointerId); } catch (err) { }
 });
 cv.addEventListener('pointermove', e => {
-  if (G.kdrag === e.pointerId && G.mode === 'pens') { e.preventDefault(); G.s.kp[0].tx = evPos(e)[0]; return; }
+  if (G.kdrag === e.pointerId && inPens()) { e.preventDefault(); G.s.kp[0].tx = evPos(e)[0]; return; }
   if (!G.drag || e.pointerId !== G.drag.id) return;
   e.preventDefault(); const [x, y] = evPos(e); G.drag.x = x; G.drag.y = y;
 });
@@ -881,7 +969,10 @@ function powerCol(pw) { const g = Math.round(210 - pw * 150); return 'rgb(255,' 
 function drawFigure(px, py, R, kit, rot, keeper, ring) {
   // shadow and base
   ctx.fillStyle = 'rgba(0,0,0,0.28)'; ctx.beginPath(); ctx.ellipse(px + R * 0.14, py + R * 0.16, R * 1.02, R * 0.98, 0, 0, 7); ctx.fill();
-  if (ring) { ctx.strokeStyle = 'rgba(255,214,60,' + ring + ')'; ctx.lineWidth = Math.max(3, R * 0.22); ctx.beginPath(); ctx.arc(px, py, R * 1.22, 0, 7); ctx.stroke(); }
+  if (ring) { // the keeper's ring is bigger and bolder, because he is smaller and easy to miss
+    ctx.strokeStyle = 'rgba(255,214,60,' + ring + ')'; ctx.lineWidth = Math.max(4, R * (keeper ? 0.38 : 0.22));
+    ctx.beginPath(); ctx.arc(px, py, R * (keeper ? 1.45 : 1.22), 0, 7); ctx.stroke();
+  }
   const g = ctx.createRadialGradient(px - R * 0.3, py - R * 0.35, R * 0.1, px, py, R);
   g.addColorStop(0, '#ffffff'); g.addColorStop(0.25, kit.base); g.addColorStop(1, kit.base);
   ctx.fillStyle = g; ctx.beginPath(); ctx.arc(px, py, R, 0, 7); ctx.fill();
@@ -951,11 +1042,11 @@ function draw() {
   for (let i = 0; i < s.b.length; i++) { const o = s.b[i], p = w2s(o.x, o.y); items.push({ y: p[1], x: p[0], i }); }
   s.kp.forEach((k, n) => { const p = w2s(KP[n][0], KP[n][1]); items.push({ y: p[1], x: p[0], kp: n }); });
   items.sort((a, b) => a.y - b.y);
-  const pulse = 0.55 + 0.4 * Math.sin(t * 5);
+  const pulse = 0.55 + 0.4 * Math.sin(t * 5), kpulse = 0.8 + 0.2 * Math.sin(t * 5);
   for (const it of items) {
     if (it.kp !== undefined) {
       const kit = it.kp === 0 ? YOU : G.opp;
-      const kr = it.kp === G.turn && G.phase === 'aim' && G.mode !== 'pens' && keeperReach(s, G.turn) ? (G.sel === 0 ? 1 : G.sel < 0 ? pulse : 0) : 0;
+      const kr = it.kp === G.turn && G.phase === 'aim' && !inPens() && keeperReach(s, G.turn) ? (G.sel === 0 ? 1 : G.sel < 0 ? kpulse : 0) : 0;
       drawFigure(it.x, it.y, C.RK * V.s, kit, Math.sin(t * 14) * G.kwob[it.kp], true, kr);
     } else if (it.i === 0) drawBall(it.x, it.y, C.RB * V.s);
     else {
@@ -1010,10 +1101,10 @@ function frame(ts) {
 // ---------- Menus ----------
 function soundLabel() { el('btnSound').textContent = el('btnSound2').textContent = 'Sound: ' + (soundOn ? 'On' : 'Off'); }
 function aimLabel() {
-  el('btnAim').innerHTML = el('btnAim2').innerHTML = 'Aiming: ' + (aimPull ? 'Pull back' : 'Flick forward') + '<small>Tap to change</small>';
+  el('btnAim').innerHTML = el('btnAim2').innerHTML = (aimPull ? 'Pull back' : 'Swipe') + '<small>Aiming: tap to change</small>';
   el('howSwipe').textContent = aimPull
-    ? 'Pull your finger back, away from where you want him to go, like a catapult. Then lift your finger. A longer pull is a harder flick.'
-    : 'Swipe in the direction you want him to go, then lift your finger. A longer swipe is a harder flick.';
+    ? 'Pull back, like a catapult, then let go. A longer pull is a harder flick.'
+    : 'Swipe the way you want him to go, then let go. A longer swipe is a harder flick.';
 }
 function toggleAim() { aimPull = !aimPull; save('ff_aim', aimPull ? 'pull' : 'flick'); aimLabel(); }
 function toggleSound() { soundOn = !soundOn; save('ff_sound', soundOn); soundLabel(); if (soundOn) { initAudio(); sfx.kick(600); } }
