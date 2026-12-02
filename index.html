@@ -150,7 +150,7 @@
       <li id="howSwipe"></li>
       <li>Knock the ball into the goal at the far end.</li>
       <li>Hit the ball and you go again, up to 3 flicks. Miss it, and it is their turn.</li>
-      <li>When your keeper is nearest the ball, he gets a yellow ring. Touch him and aim to clear it.</li>
+      <li>When your keeper is nearest the ball, he gets a yellow ring: touch him and aim to clear it. When they shoot, touch behind your goal and slide him to save.</li>
     </ol>
     <p style="font-size:19px">Two players on one tablet? Choose Quick Match, then Two players.</p>
     <div class="row">
@@ -180,6 +180,22 @@
     </div>
     <button class="btn" id="btnQuickGo">Kick Off</button>
     <button class="btn alt" id="btnQuickBack">Back</button>
+  </div>
+</div>
+
+<!-- Penalties -->
+<div class="screen" id="scrPens">
+  <div class="card">
+    <h2 class="slab">Penalties</h2>
+    <p><b>Who is playing?</b></p>
+    <div class="row" id="pensTwoPick">
+      <button class="btn pick sel" data-t="0">One player</button>
+      <button class="btn pick" data-t="1">Two players</button>
+    </div>
+    <p style="margin-top:18px"><b id="pensOppLabel">Who are you up against?</b></p>
+    <div id="pensOppPick"></div>
+    <button class="btn" id="btnPensGo">Kick Off</button>
+    <button class="btn alt" id="btnPensBack">Back</button>
   </div>
 </div>
 
@@ -271,7 +287,7 @@ function moveKeepers(s) {
     const toward = (k.y > 450) ? ball.vy > 30 : ball.vy < -30;
     if (toward && !manual) tx = ball.x + ball.vx * (k.y - ball.y) / ball.vy;
     tx = Math.max(C.GX1 + 15, Math.min(C.GX2 - 15, tx));
-    const d = tx - k.x, mx = k.sp * C.DT;
+    const d = tx - k.x, mx = (manual && k.msp ? k.msp : k.sp) * C.DT; // msp: speed when a person is sliding him
     const mv = Math.abs(d) <= mx ? d : Math.sign(d) * mx;
     k.x += mv; k.vx = mv / C.DT;
   }
@@ -449,9 +465,9 @@ const swipeWord = () => aimPull ? 'pull back' : 'swipe';
 // ---------- Personal touches ----------
 const NAME = { first: 'Andy', full: 'Andy Martin' };
 const LINES = {
-  goal: ['{first}\'s done it again!', 'Great shot, {first}!', 'Take a bow, {first}!', 'Vintage {first}!', '{first}\'s still got it!', 'They can\'t live with {first} today!', 'Get in, {first}!'],
-  save: ['What a save, {first}!', '{first} says no!', 'Safe hands, {first}!'],
-  win: ['Another win for {first}.', '{first} makes it look easy.', 'Well played, {first}.']
+  goal: ['{first}\'s done it again!', 'Great shot, {first}!', 'Take a bow, {first}!', 'Vintage {first}!', '{first}\'s still got it!', 'They can\'t live with {first} today!', 'Get in, {first}!', 'Not bad, {first}.'],
+  save: ['What a save, {first}!', '{first} says no!', 'Safe hands, {first}!', 'Not bad, {first}. Not bad at all.'],
+  win: ['Another win for {first}.', '{first} makes it look easy.', 'Well played, {first}.', 'Not bad, {first}. Not bad at all.']
 };
 // a family joke: the first goal against Arsenal in a match, for the Arsenal fan in the family
 function rivalryLine() {
@@ -641,7 +657,7 @@ function updateBoard() {
 function startMatch(mode, oppIdx, lvl, two) {
   G.kdrag = null; G.lunge = null; G.two = !!two; G.shootout = false; G.chain = 0; G.rivalDone = false;
   G.mode = mode; G.opp = OPPS[oppIdx]; G.lvl = lvl; G.score = [0, 0]; G.turns = 0; G.half = 1; G.golden = false;
-  G.s = newState(190, KEEPER_SPEED[lvl]); G.s.ev = [];
+  G.s = newState(190, KEEPER_SPEED[lvl]); G.s.ev = []; G.s.kp[0].msp = G.s.kp[1].msp = 420; G.kdrags = {};
   G.wob = G.s.b.map(() => 0); G.wobT = G.s.b.map(() => 0);
   G.timers = []; G.paused = false; G.sel = -1; G.drag = null; G.cpuAim = null; G.flicksMade = 0;
   el('flash').classList.remove('on');
@@ -669,7 +685,8 @@ function beginTurn(team, again) {
       : keeperReach(G.s, 0) ? 'Your keeper can kick it: touch him and ' + swipeWord()
       : G.flicksMade < 3 ? 'Your turn: touch a red player and ' + swipeWord() : 'Your turn', true);
   } else {
-    G.phase = 'cpu'; setStatus(again ? G.opp.name + ' hit it, they go again…' : G.opp.name + ' are lining one up…', false);
+    const save = C.H - G.s.b[0].y < C.H / 2 ? ' Slide your keeper to save!' : '';
+    G.phase = 'cpu'; setStatus((again ? G.opp.name + ' hit it, they go again…' : G.opp.name + ' are lining one up…') + save, !!save);
     later(() => {
       const ch = aiChoose(G.s, 1, G.lvl, Math.random);
       G.cpuAim = { i: ch.i, ang: ch.ang, pw: ch.pw };
@@ -753,7 +770,7 @@ function onGoal(team) {
 }
 // ---------- Practice ----------
 function resetCommon(mode) {
-  G.mode = mode; G.two = false; G.score = [0, 0]; G.turns = 0; G.half = 1; G.golden = false; G.shootout = false; G.chain = 0; G.rivalDone = false;
+  G.mode = mode; G.two = false; G.score = [0, 0]; G.turns = 0; G.half = 1; G.golden = false; G.shootout = false; G.chain = 0; G.rivalDone = false; G.kdrags = {};
   G.timers = []; G.paused = false; G.sel = -1; G.drag = null; G.cpuAim = null; G.kdrag = null; G.lunge = null; G.flicksMade = 0;
   el('flash').classList.remove('on'); show(null);
 }
@@ -765,12 +782,14 @@ function startPractice() {
   updateBoard(); resize(); beginTurn(0);
 }
 // ---------- Penalties ----------
-function startPens() {
-  resetCommon('pens'); G.opp = OPPS[3]; G.lvl = 1;
-  G.s = newState(700, 70); G.s.ev = [];
+function startPens(two, oppIdx) {
+  resetCommon('pens'); G.two = !!two; G.opp = OPPS[oppIdx === undefined ? 3 : oppIdx]; G.lvl = 1;
+  // one player slides his own keeper all the time; two players, both keepers move by themselves unless held
+  G.s = two ? newState(110, 110) : newState(700, 70); G.s.ev = [];
+  if (two) G.s.kp[0].msp = G.s.kp[1].msp = 420;
   G.pk = { taker: 0, taken: [0, 0] };
   updateBoard(); resize(); G.phase = 'wait'; setStatus('Penalties: five each', false);
-  sfx.whistle(1); flash('PENALTIES', 'Five each. You go first.', 1700);
+  sfx.whistle(1); flash('PENALTIES', two ? 'Five each. ' + YOU.name + ' go first.' : 'Five each. You go first.', 1700);
   setupPen(0); later(() => beginPen(), 1750);
 }
 function startShootout() {
@@ -842,11 +861,17 @@ function pensEnd() {
     later(() => showResult(won, note), 1200);
     return;
   }
-  el('overTitle').textContent = won ? 'You Win!' : 'Beaten';
   el('overScore').textContent = G.score[0] + ' - ' + G.score[1];
-  el('overLine').textContent = won ? nameLine('win', true) + ' ' + YOU.name + ' beat ' + G.opp.name + ' on penalties.' : G.opp.name + ' won the shoot-out.';
-  const main = el('btnOverMain'); main.innerHTML = 'Play again'; main.onclick = () => { initAudio(); startPens(); };
-  if (won) { sfx.cheer(); confetti(); }
+  if (G.two) {
+    el('overTitle').textContent = teamName(won ? 0 : 1) + ' Win!';
+    el('overLine').textContent = teamName(won ? 0 : 1) + ' beat ' + teamName(won ? 1 : 0) + ' on penalties.';
+  } else {
+    el('overTitle').textContent = won ? 'You Win!' : 'Beaten';
+    el('overLine').textContent = won ? nameLine('win', true) + ' ' + YOU.name + ' beat ' + G.opp.name + ' on penalties.' : G.opp.name + ' won the shoot-out.';
+  }
+  const two = G.two, opp = OPPS.indexOf(G.opp);
+  const main = el('btnOverMain'); main.innerHTML = 'Play again'; main.onclick = () => { initAudio(); startPens(two, opp); };
+  if (won || two) { sfx.cheer(); confetti(); }
   show('scrOver');
 }
 
@@ -865,7 +890,7 @@ function showResult(won, note) {
   if (G.mode === 'cup') {
     if (won && cupRound >= CUP.length - 1) {
       el('overTitle').textContent = 'You Won the Cup!';
-      el('overLine').textContent = pre + NAME.first + ' lifts the Cup! ' + YOU.name + ' beat ' + G.opp.name + ' in the final.';
+      el('overLine').textContent = pre + NAME.first + ' lifts the Cup! His verdict? Not bad. ' + YOU.name + ' beat ' + G.opp.name + ' in the final.';
       main.innerHTML = 'Play the Cup again'; main.onclick = () => { cupRound = 0; save('ff_cup', 0); openCup(); };
       cupRound = 0; save('ff_cup', 0); confetti(); sfx.cheer();
     } else if (won) {
@@ -903,6 +928,25 @@ function confetti() {
 
 // ---------- Touch ----------
 function evPos(e) { const r = cv.getBoundingClientRect(); return s2w(e.clientX - r.left, e.clientY - r.top); }
+// The side not taking the flick can slide its keeper to try to save it. Each finger is tracked on its own,
+// so in two-player games one person can aim while the other works their keeper.
+function savingTeam() {
+  if (G.paused || G.mode === 'practice' || !G.kdrags) return -1;
+  if (G.phase !== 'aim' && G.phase !== 'cpu' && G.phase !== 'moving') return -1;
+  const d = inPens() ? 1 - G.pk.taker : 1 - G.turn;
+  return G.two || d === 0 ? d : -1;
+}
+function inKeeperZone(team, x, y) {
+  // two players: hold the keeper by touching behind your own goal, where his rod is, so it never clashes with aiming
+  const back = team === 0 ? y - C.H : -y;
+  if (back < -40 || x < C.GX1 - 120 || x > C.GX2 + 120) return false;
+  for (let i = 1; i < G.s.b.length; i++) { const p = G.s.b[i]; if (p.team !== team && Math.hypot(p.x - x, p.y - y) < p.r + 6) return false; }
+  return true;
+}
+function releaseKeepers() {
+  for (const id in G.kdrags) delete G.s.kp[G.kdrags[id]].tx;
+  G.kdrags = {};
+}
 cv.addEventListener('pointerdown', e => {
   e.preventDefault();
   if (inPens() && !G.two && G.pk && G.pk.taker === 1 && !G.paused && (G.phase === 'cpu' || G.phase === 'moving')) {
@@ -910,8 +954,14 @@ cv.addEventListener('pointerdown', e => {
     try { cv.setPointerCapture(e.pointerId); } catch (err) { }
     return;
   }
-  if (G.phase !== 'aim' || G.paused) return;
-  const [x, y] = evPos(e); let best = -1, bd = Math.max(72, 44 / V.s);
+  const [x, y] = evPos(e), st = savingTeam();
+  if (st >= 0 && (G.two ? inKeeperZone(st, x, y) : true)) {
+    G.kdrags[e.pointerId] = st; G.s.kp[st].tx = x;
+    try { cv.setPointerCapture(e.pointerId); } catch (err) { }
+    return;
+  }
+  if (G.phase !== 'aim' || G.paused || G.drag) return;
+  let best = -1, bd = Math.max(72, 44 / V.s);
   for (let i = 1; i < G.s.b.length; i++) {
     const p = G.s.b[i]; if (p.team !== G.turn) continue;
     const d = Math.hypot(p.x - x, p.y - y); if (d < bd) { bd = d; best = i; }
@@ -925,6 +975,7 @@ cv.addEventListener('pointerdown', e => {
 });
 cv.addEventListener('pointermove', e => {
   if (G.kdrag === e.pointerId && inPens()) { e.preventDefault(); G.s.kp[0].tx = evPos(e)[0]; return; }
+  if (G.kdrags && G.kdrags[e.pointerId] !== undefined) { e.preventDefault(); G.s.kp[G.kdrags[e.pointerId]].tx = evPos(e)[0]; return; }
   if (!G.drag || e.pointerId !== G.drag.id) return;
   e.preventDefault(); const [x, y] = evPos(e); G.drag.x = x; G.drag.y = y;
 });
@@ -934,6 +985,7 @@ function dragShot() {
 }
 function endDrag(e, cancel) {
   if (G.kdrag === e.pointerId) { G.kdrag = null; return; }
+  if (G.kdrags && G.kdrags[e.pointerId] !== undefined) { delete G.s.kp[G.kdrags[e.pointerId]].tx; delete G.kdrags[e.pointerId]; return; } // let go: he tracks the ball again
   if (!G.drag || e.pointerId !== G.drag.id) return;
   initAudio();
   const sh = dragShot(), i = G.sel; G.drag = null; G.sel = -1;
@@ -1046,7 +1098,8 @@ function draw() {
   for (const it of items) {
     if (it.kp !== undefined) {
       const kit = it.kp === 0 ? YOU : G.opp;
-      const kr = it.kp === G.turn && G.phase === 'aim' && !inPens() && keeperReach(s, G.turn) ? (G.sel === 0 ? 1 : G.sel < 0 ? kpulse : 0) : 0;
+      const held = G.kdrags && Object.values(G.kdrags).includes(it.kp);
+      const kr = held ? 1 : it.kp === G.turn && G.phase === 'aim' && !inPens() && keeperReach(s, G.turn) ? (G.sel === 0 ? 1 : G.sel < 0 ? kpulse : 0) : 0;
       drawFigure(it.x, it.y, C.RK * V.s, kit, Math.sin(t * 14) * G.kwob[it.kp], true, kr);
     } else if (it.i === 0) drawBall(it.x, it.y, C.RB * V.s);
     else {
@@ -1125,19 +1178,31 @@ function openCup() {
   el('btnCupReset').style.display = cupRound > 0 ? 'block' : 'none';
   G.phase = 'menu'; show('scrCup');
 }
-let quickOpp = 3, quickLvl = 0, quickTwo = false;
-function buildQuick() {
-  const box = el('oppPick'); box.innerHTML = '';
+let quickOpp = 3, quickLvl = 0, quickTwo = false, pensOpp = 3, pensTwo = false;
+function teamButtons(box, selected, pick) {
+  // the 2 x 2 grid of opposing teams used on the Quick Match and Penalties screens
+  box.innerHTML = '';
   for (let r = 0; r < 2; r++) {
     const row = document.createElement('div'); row.className = 'row';
     for (let c = 0; c < 2; c++) {
       const i = r * 2 + c, b = document.createElement('button');
-      b.className = 'btn pick' + (i === quickOpp ? ' sel' : ''); b.textContent = OPPS[i].name;
-      b.onclick = () => { quickOpp = i; buildQuick(); };
+      b.className = 'btn pick' + (i === selected ? ' sel' : ''); b.textContent = OPPS[i].name;
+      b.onclick = () => pick(i);
       row.appendChild(b);
     }
     box.appendChild(row);
   }
+}
+function buildPens() {
+  teamButtons(el('pensOppPick'), pensOpp, i => { pensOpp = i; buildPens(); });
+  for (const b of el('pensTwoPick').children) b.classList.toggle('sel', (b.dataset.t === '1') === pensTwo);
+  el('pensOppLabel').textContent = pensTwo ? 'Which team is the second player?' : 'Who are you up against?';
+}
+for (const b of el('pensTwoPick').children) b.onclick = () => { pensTwo = b.dataset.t === '1'; buildPens(); };
+el('btnPensGo').onclick = () => { initAudio(); startPens(pensTwo, pensOpp); };
+el('btnPensBack').onclick = () => goHome();
+function buildQuick() {
+  teamButtons(el('oppPick'), quickOpp, i => { quickOpp = i; buildQuick(); });
   for (const b of el('lvlPick').children) b.classList.toggle('sel', +b.dataset.l === quickLvl);
   for (const b of el('twoPick').children) b.classList.toggle('sel', (b.dataset.t === '1') === quickTwo);
   el('lvlPick').style.display = el('lvlLabel').style.display = quickTwo ? 'none' : '';
@@ -1148,7 +1213,7 @@ for (const b of el('lvlPick').children) b.onclick = () => { quickLvl = +b.datase
 el('btnCup').onclick = () => { initAudio(); openCup(); };
 el('btnQuick').onclick = () => { initAudio(); buildQuick(); show('scrQuick'); };
 el('btnHow').onclick = () => show('scrHow');
-el('btnPens').onclick = () => { initAudio(); startPens(); };
+el('btnPens').onclick = () => { initAudio(); buildPens(); show('scrPens'); };
 el('btnPractice').onclick = () => { initAudio(); startPractice(); };
 el('btnPutBack').onclick = () => { if (G.mode === 'practice') { G.timers = []; el('flash').classList.remove('on'); practiceReset(); beginTurn(0); } G.paused = false; show(null); };
 el('btnHowBack').onclick = goHome;
@@ -1158,7 +1223,7 @@ el('btnQuickBack').onclick = goHome; el('btnCupBack').onclick = goHome;
 el('btnQuickGo').onclick = () => { initAudio(); startMatch('quick', quickOpp, quickLvl, quickTwo); };
 el('btnCupGo').onclick = () => { initAudio(); startMatch('cup', CUP[cupRound].opp, CUP[cupRound].lvl); };
 el('btnCupReset').onclick = () => { cupRound = 0; save('ff_cup', 0); openCup(); };
-el('menuBtn').onclick = () => { if (G.phase === 'menu' || G.phase === 'over') return; G.paused = true; G.drag = null; G.sel = -1; el('btnPutBack').style.display = G.mode === 'practice' ? 'block' : 'none'; show('scrPause'); };
+el('menuBtn').onclick = () => { if (G.phase === 'menu' || G.phase === 'over') return; G.paused = true; G.drag = null; G.sel = -1; if (G.kdrags) releaseKeepers(); el('btnPutBack').style.display = G.mode === 'practice' ? 'block' : 'none'; show('scrPause'); };
 el('btnResume').onclick = () => { G.paused = false; show(null); };
 el('btnQuit').onclick = goHome;
 el('btnOverHome').onclick = goHome;
